@@ -1,0 +1,356 @@
+<title>سبورة الكوتش</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@500;700&display=swap">
+<style>
+/* Layout: the board is the page. Tools sit right under it in two compact rows. */
+:root{
+  --bg:#eef1f5; --surface:#ffffff; --fg:#0f1722; --muted:#566275; --line:#d3dae4;
+  --accent:#d9480f; --on-accent:#ffffff; --danger:#c92a2a;
+  --font-d:'Readex Pro','IBM Plex Sans Arabic',system-ui,'Segoe UI',Tahoma,sans-serif;
+  --font-b:'IBM Plex Sans Arabic',system-ui,'Segoe UI',Tahoma,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0d131b; --surface:#161d28; --fg:#e9edf3; --muted:#97a3b4; --line:#2a3443;
+    --accent:#ff8a3d; --on-accent:#1b1005; --danger:#ff6b6b; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0d131b; --surface:#161d28; --fg:#e9edf3; --muted:#97a3b4; --line:#2a3443;
+  --accent:#ff8a3d; --on-accent:#1b1005; --danger:#ff6b6b; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--fg); font-family:var(--font-b); font-size:15px; line-height:1.5;
+  padding-block:10px 24px;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+}
+.app{max-width:1000px; margin:0 auto; display:flex; flex-direction:column; gap:10px}
+button,input{font:inherit; color:inherit; cursor:pointer}
+input{cursor:text}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+
+.kinds{display:grid; grid-template-columns:repeat(4,1fr); gap:6px}
+.chip{
+  min-height:44px; padding:0 12px; border-radius:10px; border:1px solid var(--line);
+  background:var(--surface); display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  white-space:nowrap; font-weight:500;
+}
+.chip[aria-pressed="true"],.chip[aria-selected="true"]{background:var(--accent); border-color:var(--accent); color:var(--on-accent)}
+.chip.danger{color:var(--danger)}
+.chip svg{width:26px; height:16px; flex:none}
+.kinds .chip{padding:0 4px; font-weight:600; font-size:14px}
+.dot{width:16px; height:16px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 0 1px var(--line); flex:none}
+
+.board{border-radius:14px; overflow:hidden; border:1px solid var(--line); background:#111}
+.board svg{display:block; width:100%; height:auto; touch-action:none; user-select:none; -webkit-user-select:none}
+.board svg.t-move .tok{cursor:grab}
+.board svg.t-draw,.board svg.t-erase{cursor:crosshair}
+.board text{font-family:var(--font-b); font-weight:600; pointer-events:none}
+
+.row{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+.sep{width:1px; align-self:stretch; background:var(--line); margin-inline:2px}
+.colors{display:flex; gap:8px; align-items:center}
+.sw{width:34px; height:34px; min-height:0; border-radius:50%; border:3px solid var(--surface); box-shadow:0 0 0 1px var(--line); padding:0}
+.sw[aria-pressed="true"]{box-shadow:0 0 0 3px var(--accent)}
+
+.selbar{display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:8px 12px; background:var(--surface); border:1px solid var(--line); border-radius:12px}
+.selbar[hidden]{display:none}
+.selbar .name{font-weight:600}
+.selbar input{background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 10px; min-height:44px; width:84px}
+.hint{margin:0; font-size:12.5px; color:var(--muted)}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto !important}}
+</style>
+
+<div class="app" dir="rtl" lang="ar">
+  <div class="kinds" id="kinds" role="tablist" aria-label="نوع السبورة">
+    <button class="chip" type="button" role="tab" data-kind="handball">كرة يد</button>
+    <button class="chip" type="button" role="tab" data-kind="basketball">كرة سلة</button>
+    <button class="chip" type="button" role="tab" data-kind="volleyball">كرة طائرة</button>
+    <button class="chip" type="button" role="tab" data-kind="blank">سبورة فاضية</button>
+  </div>
+
+  <div class="board"><svg id="board" viewBox="0 0 840 490" class="t-move" role="img" aria-label="السبورة">
+    <defs>
+      <clipPath id="clipC"><rect id="clipRect" x="20" y="45" width="800" height="400"/></clipPath>
+      <filter id="sh" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#000" flood-opacity=".45"/></filter>
+      <radialGradient id="vig" cx="50%" cy="50%" r="75%"><stop offset="55%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".3"/></radialGradient>
+    </defs>
+    <g id="courtLayer"></g><g id="drawLayer"></g><g id="tokLayer"></g>
+  </svg></div>
+
+  <div class="selbar" id="selbar" hidden>
+    <span class="name" id="selName"></span>
+    <span class="row" id="selLabelWrap"><label for="selLabel" class="hint" id="selLblTxt">الرقم</label><input type="text" id="selLabel" maxlength="3"></span>
+    <button class="chip danger" type="button" id="selDel">احذف</button>
+  </div>
+
+  <div class="row" id="tools">
+    <button class="chip" type="button" data-tool="move" aria-pressed="true"><svg viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v12M5 8h14M12 2l-2.5 2.5M12 2l2.5 2.5M12 14l-2.5-2.5M12 14l2.5-2.5"/></svg>تحريك</button>
+    <button class="chip" type="button" data-tool="pen" aria-pressed="false"><svg viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c3-9 5 5 8-3s5 3 8-4"/></svg>قلم</button>
+    <button class="chip" type="button" data-tool="run" aria-pressed="false"><svg viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h18M15 3l5 5-5 5"/></svg>سهم</button>
+    <button class="chip" type="button" data-tool="pass" aria-pressed="false"><svg viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h3M8 8h3M14 8h4M15 3l5 5-5 5"/></svg>تمريرة</button>
+    <button class="chip" type="button" data-tool="shot" aria-pressed="false"><svg viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h14M14 3l6 5-6 5"/></svg>تصويب</button>
+    <button class="chip" type="button" data-tool="erase" aria-pressed="false"><svg viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 3l12 10M18 3L6 13"/></svg>ممحاة</button>
+    <span class="sep"></span>
+    <div class="colors" id="colors" aria-label="لون الرسم">
+      <button class="sw" type="button" data-color="#ffe14d" style="background:#ffe14d" aria-label="أصفر" aria-pressed="true"></button>
+      <button class="sw" type="button" data-color="#ffffff" style="background:#ffffff" aria-label="أبيض" aria-pressed="false"></button>
+      <button class="sw" type="button" data-color="#ff4d4d" style="background:#ff4d4d" aria-label="أحمر" aria-pressed="false"></button>
+      <button class="sw" type="button" data-color="#5ad1ff" style="background:#5ad1ff" aria-label="سماوي" aria-pressed="false"></button>
+    </div>
+    <span class="sep"></span>
+    <button class="chip" type="button" id="undoBtn">تراجع</button>
+    <button class="chip" type="button" id="clearDraw">امسح الرسم</button>
+    <button class="chip danger" type="button" id="clearAll">امسح كل حاجة</button>
+  </div>
+
+  <div class="row" id="adders">
+    <button class="chip" type="button" data-add="a"><span class="dot" style="background:#e63946"></span>هجوم</button>
+    <button class="chip" type="button" data-add="b"><span class="dot" style="background:#0f172a"></span>دفاع</button>
+    <button class="chip" type="button" data-add="g"><span class="dot" style="background:#f4c430"></span>حارس / ليبرو</button>
+    <button class="chip" type="button" data-add="c"><span class="dot" style="background:#14b8a6"></span>مدرب</button>
+    <button class="chip" type="button" data-add="ball"><span class="dot" style="background:#f5f7fa"></span>كورة</button>
+    <button class="chip" type="button" data-add="cone"><span class="dot" style="background:#ff7a1a;border-radius:3px"></span>كون</button>
+    <button class="chip" type="button" data-add="t"><span class="dot" style="background:#0f1722;border-radius:4px"></span>نص</button>
+    <span class="sep"></span>
+    <button class="chip" type="button" data-team="a"><span class="dot" style="background:#e63946"></span>فريق هجوم كامل</button>
+    <button class="chip" type="button" data-team="b"><span class="dot" style="background:#0f172a"></span>فريق دفاع كامل</button>
+  </div>
+  <p class="hint">لف الموبايل بالعرض عشان الملعب يبان أكبر. كل حاجة بتتحفظ لوحدها في المتصفح.</p>
+</div>
+
+<script>
+(function(){
+'use strict';
+var W=840,H=490,KEY='sabbora-v1';
+var KINDS={handball:{h:400,ball:'#f5f7fa'},basketball:{h:430,ball:'#e8742a'},volleyball:{h:400,ball:'#f6f1c7'},blank:{h:400,ball:'#f5f7fa'}};
+var TSTYLE={a:{fill:'#e63946',txt:'#fff'},b:{fill:'#0f172a',txt:'#fff'},g:{fill:'#f4c430',txt:'#111827'},c:{fill:'#14b8a6',txt:'#04201c'}};
+var TNAME={a:'لاعب هجوم',b:'لاعب دفاع',g:'حارس / ليبرو',c:'مدرب',ball:'كورة',cone:'كون',t:'نص'};
+var DSTYLE={run:{w:4,d:''},pass:{w:4,d:'10 8'},shot:{w:7,d:''},pen:{w:3.5,d:''}};
+
+function $(s){return document.querySelector(s);}
+function uid(){return Math.random().toString(36).slice(2,8);}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function court(k){var h=KINDS[k].h;return {x0:20,y0:(H-h)/2,w:800,h:h};}
+function abs(k,fx,fy){var c=court(k);return [Math.round(c.x0+c.w*fx),Math.round(c.y0+c.h*fy)];}
+
+var state=load(),undoStack=[],sel=null,tool='move',color='#ffe14d',curDraw=null,drag=null,saveT=0;
+function emptyBoard(){return {tokens:[],draws:[]};}
+function load(){
+  try{
+    var s=JSON.parse(localStorage.getItem(KEY));
+    if(s&&KINDS[s.kind]&&s.boards){Object.keys(KINDS).forEach(function(k){var b=s.boards[k];if(!b||!Array.isArray(b.tokens)||!Array.isArray(b.draws))s.boards[k]=emptyBoard();});return s;}
+  }catch(e){}
+  var boards={};Object.keys(KINDS).forEach(function(k){boards[k]=emptyBoard();});
+  return {kind:'handball',boards:boards};
+}
+function save(){clearTimeout(saveT);saveT=setTimeout(function(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}},250);}
+function cur(){return state.boards[state.kind];}
+function pushUndo(){undoStack.push(JSON.stringify(cur()));if(undoStack.length>60)undoStack.shift();}
+
+/* ---------- courts ---------- */
+function courtSVG(kind){
+  var c=court(kind),x0=c.x0,y0=c.y0,w=c.w,h=c.h,x1=x0+w,y1=y0+h,cy=y0+h/2,L='#ffffff',cx=420,s='',out,fl;
+  $('#clipRect').setAttribute('y',y0);$('#clipRect').setAttribute('height',h);
+  if(kind==='blank'){
+    return '<rect width="'+W+'" height="'+H+'" fill="#1d4b3b"/><rect x="10" y="10" width="820" height="470" rx="12" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="3"/>'+
+      '<rect width="'+W+'" height="'+H+'" fill="url(#vig)" pointer-events="none"/>';
+  }
+  if(kind==='handball'){
+    out='#16466b';fl='#2b7bb3';
+    var half='<path d="M'+x0+' '+(cy-150)+'A120 120 0 0 1 '+(x0+120)+' '+(cy-30)+'L'+(x0+120)+' '+(cy+30)+'A120 120 0 0 1 '+x0+' '+(cy+150)+'Z" fill="#f08a3c" fill-opacity=".6" stroke="'+L+'" stroke-width="3"/>'+
+      '<path d="M'+x0+' '+(cy-210)+'A180 180 0 0 1 '+(x0+180)+' '+(cy-30)+'L'+(x0+180)+' '+(cy+30)+'A180 180 0 0 1 '+x0+' '+(cy+210)+'" fill="none" stroke="'+L+'" stroke-width="3" stroke-dasharray="12 9" clip-path="url(#clipC)"/>'+
+      '<path d="M'+(x0+140)+' '+(cy-10)+'v20M'+(x0+80)+' '+(cy-8)+'v16" stroke="'+L+'" stroke-width="3"/>'+
+      '<rect x="'+(x0-12)+'" y="'+(cy-30)+'" width="12" height="60" fill="rgba(255,255,255,.25)" stroke="'+L+'" stroke-width="3"/>';
+    s='<rect width="'+W+'" height="'+H+'" fill="'+out+'"/><rect x="'+x0+'" y="'+y0+'" width="'+w+'" height="'+h+'" fill="'+fl+'" stroke="'+L+'" stroke-width="3"/>'+
+      '<line x1="'+cx+'" y1="'+y0+'" x2="'+cx+'" y2="'+y1+'" stroke="'+L+'" stroke-width="3"/><circle cx="'+cx+'" cy="'+cy+'" r="4" fill="'+L+'"/>'+
+      '<g>'+half+'</g><g transform="translate(840 0) scale(-1 1)">'+half+'</g>';
+  }else if(kind==='basketball'){
+    out='#3d2a1c';fl='#cb8f55';
+    var hb='<rect x="'+x0+'" y="'+(cy-70)+'" width="166" height="140" fill="#a8472b" fill-opacity=".85" stroke="'+L+'" stroke-width="3"/>'+
+      '<path d="M'+(x0+166)+' '+(cy-51)+'A51 51 0 0 1 '+(x0+166)+' '+(cy+51)+'" fill="none" stroke="'+L+'" stroke-width="3"/>'+
+      '<path d="M'+(x0+166)+' '+(cy-51)+'A51 51 0 0 0 '+(x0+166)+' '+(cy+51)+'" fill="none" stroke="'+L+'" stroke-width="3" stroke-dasharray="9 8"/>'+
+      '<path d="M'+x0+' '+(y0+26)+'L'+(x0+84)+' '+(y0+26)+'A193 193 0 0 1 '+(x0+84)+' '+(y1-26)+'L'+x0+' '+(y1-26)+'" fill="none" stroke="'+L+'" stroke-width="3"/>'+
+      '<path d="M'+(x0+45)+' '+(cy-36)+'A36 36 0 0 1 '+(x0+45)+' '+(cy+36)+'" fill="none" stroke="'+L+'" stroke-width="3"/>'+
+      '<line x1="'+(x0+34)+'" y1="'+(cy-26)+'" x2="'+(x0+34)+'" y2="'+(cy+26)+'" stroke="'+L+'" stroke-width="5"/>'+
+      '<circle cx="'+(x0+45)+'" cy="'+cy+'" r="9" fill="none" stroke="#ff6a2b" stroke-width="3.5"/>';
+    s='<rect width="'+W+'" height="'+H+'" fill="'+out+'"/><rect x="'+x0+'" y="'+y0+'" width="'+w+'" height="'+h+'" fill="'+fl+'" stroke="'+L+'" stroke-width="3"/>'+
+      '<line x1="'+cx+'" y1="'+y0+'" x2="'+cx+'" y2="'+y1+'" stroke="'+L+'" stroke-width="3"/><circle cx="'+cx+'" cy="'+cy+'" r="51" fill="none" stroke="'+L+'" stroke-width="3"/>'+
+      '<g>'+hb+'</g><g transform="translate(840 0) scale(-1 1)">'+hb+'</g>';
+  }else{
+    out='#28585a';fl='#e2a859';
+    s='<rect width="'+W+'" height="'+H+'" fill="'+out+'"/><rect x="'+x0+'" y="'+y0+'" width="'+w+'" height="'+h+'" fill="'+fl+'" stroke="'+L+'" stroke-width="3"/>'+
+      '<rect x="'+(cx-133)+'" y="'+y0+'" width="266" height="'+h+'" fill="rgba(255,255,255,.14)"/>'+
+      '<line x1="'+(cx-133)+'" y1="'+y0+'" x2="'+(cx-133)+'" y2="'+y1+'" stroke="'+L+'" stroke-width="3"/>'+
+      '<line x1="'+(cx+133)+'" y1="'+y0+'" x2="'+(cx+133)+'" y2="'+y1+'" stroke="'+L+'" stroke-width="3"/>'+
+      '<line x1="'+cx+'" y1="'+(y0-14)+'" x2="'+cx+'" y2="'+(y1+14)+'" stroke="#0b1220" stroke-width="8"/>'+
+      '<line x1="'+cx+'" y1="'+(y0-14)+'" x2="'+cx+'" y2="'+(y1+14)+'" stroke="'+L+'" stroke-width="3" stroke-dasharray="5 4"/>'+
+      '<circle cx="'+cx+'" cy="'+(y0-14)+'" r="6" fill="#0b1220" stroke="'+L+'" stroke-width="2"/><circle cx="'+cx+'" cy="'+(y1+14)+'" r="6" fill="#0b1220" stroke="'+L+'" stroke-width="2"/>';
+  }
+  return s+'<rect x="'+x0+'" y="'+y0+'" width="'+w+'" height="'+h+'" fill="url(#vig)" pointer-events="none"/>';
+}
+
+/* ---------- drawing ---------- */
+function arrowHead(p,q){
+  var a=Math.atan2(q[1]-p[1],q[0]-p[0]),len=16,sp=0.5;
+  var l=[q[0]-len*Math.cos(a-sp),q[1]-len*Math.sin(a-sp)],r=[q[0]-len*Math.cos(a+sp),q[1]-len*Math.sin(a+sp)];
+  return q[0]+','+q[1]+' '+l[0].toFixed(1)+','+l[1].toFixed(1)+' '+r[0].toFixed(1)+','+r[1].toFixed(1);
+}
+function drawSVG(d){
+  var st=DSTYLE[d.kind]||DSTYLE.run,col=d.color||'#ffe14d',pts=d.pts,g='<g data-did="'+d.id+'">',da=st.d?' stroke-dasharray="'+st.d+'"':'';
+  if(d.kind==='pen'){
+    var path='M'+pts.map(function(p){return p[0].toFixed(1)+' '+p[1].toFixed(1);}).join('L');
+    return g+'<path d="'+path+'" fill="none" stroke="#0b1220" stroke-opacity=".5" stroke-width="'+(st.w+4)+'" stroke-linecap="round" stroke-linejoin="round"/>'+
+      '<path d="'+path+'" fill="none" stroke="'+col+'" stroke-width="'+st.w+'" stroke-linecap="round" stroke-linejoin="round"/>'+
+      '<path d="'+path+'" fill="none" stroke="transparent" stroke-width="22"/></g>';
+  }
+  var p=pts[0],q=pts[1],dx=q[0]-p[0],dy=q[1]-p[1],len=Math.hypot(dx,dy)||1,e=[q[0]-dx/len*9,q[1]-dy/len*9];
+  return g+'<line x1="'+p[0]+'" y1="'+p[1]+'" x2="'+e[0].toFixed(1)+'" y2="'+e[1].toFixed(1)+'" stroke="#0b1220" stroke-opacity=".5" stroke-width="'+(st.w+4)+'" stroke-linecap="round"/>'+
+    '<polygon points="'+arrowHead(p,q)+'" fill="#0b1220" fill-opacity=".5" stroke="#0b1220" stroke-opacity=".5" stroke-width="4" stroke-linejoin="round"/>'+
+    '<line x1="'+p[0]+'" y1="'+p[1]+'" x2="'+e[0].toFixed(1)+'" y2="'+e[1].toFixed(1)+'" stroke="'+col+'" stroke-width="'+st.w+'" stroke-linecap="round"'+da+'/>'+
+    '<polygon points="'+arrowHead(p,q)+'" fill="'+col+'" stroke="'+col+'" stroke-width="1" stroke-linejoin="round"/>'+
+    '<line x1="'+p[0]+'" y1="'+p[1]+'" x2="'+q[0]+'" y2="'+q[1]+'" stroke="transparent" stroke-width="24"/></g>';
+}
+function tokenSVG(t){
+  var g='<g class="tok" data-id="'+t.id+'" transform="translate('+t.x.toFixed(1)+' '+t.y.toFixed(1)+')">',on=sel===t.id,ring=on?'<circle r="26" fill="none" stroke="#ffe14d" stroke-width="3" stroke-dasharray="6 5"/>':'';
+  if(t.type==='ball'){
+    return g+ring+'<circle r="11" fill="'+KINDS[state.kind].ball+'" stroke="#0b1220" stroke-width="2.5" filter="url(#sh)"/><path d="M-11 0Q0 -6 11 0M0 -11Q-6 0 0 11" fill="none" stroke="#0b1220" stroke-opacity=".6" stroke-width="1.6"/><circle r="24" fill="transparent"/></g>';
+  }
+  if(t.type==='t'){
+    var tw=Math.max(44,(t.label||'').length*9.5+22);
+    return g+'<rect x="'+(-tw/2)+'" y="-16" width="'+tw+'" height="32" rx="9" fill="#0b1220" fill-opacity=".88" stroke="'+(on?'#ffe14d':'#fff')+'" stroke-width="'+(on?3:2)+'"/><text text-anchor="middle" dominant-baseline="central" y="1" font-size="15" fill="#fff">'+esc(t.label)+'</text></g>';
+  }
+  if(t.type==='cone')return g+ring+'<polygon points="0,-14 12,11 -12,11" fill="#ff7a1a" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" filter="url(#sh)"/><circle r="22" fill="transparent"/></g>';
+  var s=TSTYLE[t.type]||TSTYLE.a;
+  return g+ring+'<circle r="18" fill="'+s.fill+'" stroke="#fff" stroke-width="3" filter="url(#sh)"/><text text-anchor="middle" dominant-baseline="central" y="1" font-size="'+((t.label||'').length>2?12:16)+'" fill="'+s.txt+'">'+esc(t.label)+'</text><circle r="24" fill="transparent"/></g>';
+}
+function render(){
+  var b=cur();
+  $('#drawLayer').innerHTML=b.draws.map(drawSVG).join('');
+  var toks=b.tokens.slice().sort(function(a,c){return (a.type==='ball')-(c.type==='ball');});
+  $('#tokLayer').innerHTML=toks.map(tokenSVG).join('');
+}
+
+/* ---------- UI sync ---------- */
+function syncKinds(){
+  document.querySelectorAll('#kinds .chip').forEach(function(b){b.setAttribute('aria-selected',b.dataset.kind===state.kind?'true':'false');});
+  $('#courtLayer').innerHTML=courtSVG(state.kind);
+}
+function syncTools(){
+  document.querySelectorAll('#tools [data-tool]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.tool===tool?'true':'false');});
+  document.querySelectorAll('#colors .sw').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.color===color?'true':'false');});
+  $('#board').setAttribute('class',tool==='move'?'t-move':tool==='erase'?'t-erase':'t-draw');
+}
+function syncSel(){
+  var bar=$('#selbar'),t=sel&&cur().tokens.filter(function(x){return x.id===sel;})[0];
+  if(!t){sel=null;bar.hidden=true;return;}
+  bar.hidden=false;
+  $('#selName').textContent=TNAME[t.type]||'';
+  var hasLabel=t.type!=='ball'&&t.type!=='cone',isT=t.type==='t';
+  $('#selLabelWrap').style.display=hasLabel?'flex':'none';
+  $('#selLblTxt').textContent=isT?'النص':'الرقم';
+  $('#selLabel').maxLength=isT?24:3;$('#selLabel').style.width=isT?'220px':'84px';
+  if(document.activeElement!==$('#selLabel'))$('#selLabel').value=t.label||'';
+}
+function refreshAll(){syncKinds();syncTools();syncSel();render();}
+
+/* ---------- pointer ---------- */
+var svgEl=$('#board');
+function toSvg(e){var r=svgEl.getBoundingClientRect();return [(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height];}
+function clampPt(p){return [Math.max(8,Math.min(W-8,p[0])),Math.max(8,Math.min(H-8,p[1]))];}
+function tokById(id){return cur().tokens.filter(function(x){return x.id===id;})[0];}
+svgEl.addEventListener('pointerdown',function(e){
+  if(e.button>0)return;
+  var pt=clampPt(toSvg(e)),tokEl=e.target.closest('[data-id]'),drEl=e.target.closest('[data-did]'),b=cur();
+  if(tool==='move'){
+    if(tokEl){var t=tokById(tokEl.getAttribute('data-id'));if(t){pushUndo();sel=t.id;drag={id:t.id,dx:t.x-pt[0],dy:t.y-pt[1]};svgEl.setPointerCapture(e.pointerId);syncSel();render();}}
+    else{sel=null;syncSel();render();}
+    e.preventDefault();return;
+  }
+  if(tool==='erase'){
+    if(tokEl){pushUndo();var id=tokEl.getAttribute('data-id');b.tokens=b.tokens.filter(function(x){return x.id!==id;});if(sel===id)sel=null;syncSel();render();save();}
+    else if(drEl){pushUndo();var did=drEl.getAttribute('data-did');b.draws=b.draws.filter(function(x){return x.id!==did;});render();save();}
+    e.preventDefault();return;
+  }
+  pushUndo();
+  if(tool==='pen')curDraw={id:uid(),kind:'pen',color:color,pts:[pt]};
+  else{
+    var start=pt;
+    if(tokEl){var tt=tokById(tokEl.getAttribute('data-id'));if(tt)start=[tt.x,tt.y];}
+    curDraw={id:uid(),kind:tool,color:color,pts:[start,pt]};
+  }
+  b.draws.push(curDraw);
+  svgEl.setPointerCapture(e.pointerId);render();e.preventDefault();
+});
+svgEl.addEventListener('pointermove',function(e){
+  if(drag){
+    var p=toSvg(e),t=tokById(drag.id);
+    if(t){var c=clampPt([p[0]+drag.dx,p[1]+drag.dy]);t.x=c[0];t.y=c[1];render();}
+  }else if(curDraw){
+    var q=clampPt(toSvg(e));
+    if(curDraw.kind==='pen')curDraw.pts.push(q);else curDraw.pts[1]=q;
+    render();
+  }
+});
+function endPointer(){
+  if(curDraw){
+    var d=curDraw,tiny=d.kind==='pen'?d.pts.length<3:Math.hypot(d.pts[1][0]-d.pts[0][0],d.pts[1][1]-d.pts[0][1])<14;
+    if(tiny){var b=cur();b.draws=b.draws.filter(function(x){return x.id!==d.id;});undoStack.pop();}
+    curDraw=null;render();save();
+  }
+  if(drag){drag=null;save();}
+}
+svgEl.addEventListener('pointerup',endPointer);
+svgEl.addEventListener('pointercancel',endPointer);
+
+/* ---------- actions ---------- */
+function addToken(type){
+  pushUndo();
+  var b=cur(),c=court(state.kind),n=b.tokens.filter(function(t){return t.type===type;}).length+1;
+  var label=type==='a'||type==='b'?String(n):type==='g'?'ح':type==='c'?'م':type==='t'?'اكتب هنا':'';
+  var id=type+uid(),k=b.tokens.length%6;
+  b.tokens.push({id:id,type:type,label:label,x:c.x0+c.w/2+(k-2.5)*34,y:c.y0+c.h/2+((k%2)?24:-24)});
+  sel=id;syncSel();render();save();
+}
+function addTeam(type){
+  pushUndo();
+  var b=cur(),k=state.kind,isA=type==='a',list=[],i;
+  if(k==='volleyball'){var fx=[.40,.40,.40,.22,.22,.22],fy=[.2,.5,.8,.2,.5,.8];for(i=0;i<6;i++)list.push([fx[i],fy[i]]);}
+  else{var n={handball:6,basketball:5,blank:5}[k];for(i=0;i<n;i++)list.push([.40,(i+1)/(n+1)]);}
+  list.forEach(function(p,j){var pos=abs(k,isA?p[0]:1-p[0],p[1]);b.tokens.push({id:type+uid(),type:type,label:String(j+1),x:pos[0],y:pos[1]});});
+  if(k==='handball'&&!isA){var g=abs(k,.965,.5);b.tokens.push({id:'g'+uid(),type:'g',label:'ح',x:g[0],y:g[1]});}
+  sel=null;syncSel();render();save();
+}
+function doUndo(){
+  if(!undoStack.length)return;
+  state.boards[state.kind]=JSON.parse(undoStack.pop());sel=null;syncSel();render();save();
+}
+
+/* ---------- wiring ---------- */
+$('#kinds').addEventListener('click',function(e){
+  var b=e.target.closest('[data-kind]');if(!b||b.dataset.kind===state.kind)return;
+  state.kind=b.dataset.kind;undoStack=[];sel=null;refreshAll();save();
+});
+$('#tools').addEventListener('click',function(e){
+  var t=e.target.closest('[data-tool]'),c=e.target.closest('[data-color]'),bt=e.target.closest('button');
+  if(t){tool=t.dataset.tool;syncTools();return;}
+  if(c){color=c.dataset.color;if(tool==='move'||tool==='erase')tool='pen';syncTools();return;}
+  if(!bt)return;
+  if(bt.id==='undoBtn')doUndo();
+  else if(bt.id==='clearDraw'){pushUndo();cur().draws=[];render();save();}
+  else if(bt.id==='clearAll'){pushUndo();state.boards[state.kind]=emptyBoard();sel=null;syncSel();render();save();}
+});
+$('#adders').addEventListener('click',function(e){
+  var a=e.target.closest('[data-add]'),t=e.target.closest('[data-team]');
+  if(a)addToken(a.dataset.add);else if(t)addTeam(t.dataset.team);
+});
+$('#selDel').addEventListener('click',function(){
+  if(!sel)return;pushUndo();var id=sel,b=cur();b.tokens=b.tokens.filter(function(t){return t.id!==id;});sel=null;syncSel();render();save();
+});
+$('#selLabel').addEventListener('input',function(){var t=sel&&tokById(sel);if(t){t.label=this.value;render();save();}});
+
+refreshAll();
+})();
+</script>
